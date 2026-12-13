@@ -1,0 +1,9 @@
+{
+ "date": "2026-12-04",
+ "study": "2b (exploratory)",
+ "status": "test days REUSED: the same 300 days were already evaluated in the frozen-long study; a positive result here is suggestive only",
+ "change_vs_frozen_long": "20 extra features (src/long/extra.py: implied move, VIX/VIX9D/VIX1D, time of day, macro calendar); nothing else changes",
+ "grid": "identical: kappa {1,2} x m {0,0.065,0.13} x reward {R,down0.25} per fill; best mean daily R on pooled validation",
+ "confirmation_rule": "only if the mid or ask/bid entry model is positive on test with CI lower bound > 0 does it go to an untouched confirmation (2023-24 backward history or Dec 1-15 live); otherwise Study 2b is reported as a null extension",
+ "ledger": "tune rows tagged long2b"
+}

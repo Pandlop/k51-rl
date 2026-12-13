@@ -1,0 +1,25 @@
+{
+ "date": "2026-12-04",
+ "choice": {
+  "askbid": {
+   "reward": "R",
+   "kappa": 1.0,
+   "m": 0.13,
+   "val_R_day": 0.0004050000000000005
+  },
+  "mid": {
+   "reward": "down0.25",
+   "kappa": 1.0,
+   "m": 0.0,
+   "val_R_day": 0.11144499999999981
+  }
+ },
+ "grid_per_fill": 12,
+ "fills": [
+  "askbid (official)",
+  "mid (sensitivity)"
+ ],
+ "primary": "R-A entry model vs B0 (0 R/day) and vs B1, daily R, moving-block bootstrap CI (block 5), 300 test days",
+ "secondary": "same on untouched folds 1-3 (180 days); folds 4-5 overlap short-study days",
+ "holdout": "Dec 1-15 2026 live, untouched"
+}

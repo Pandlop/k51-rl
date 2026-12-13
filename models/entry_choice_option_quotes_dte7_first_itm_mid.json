@@ -1,0 +1,14 @@
+{
+ "vehicle": {
+  "src": "option_quotes_dte7",
+  "mode": "first_itm",
+  "fill": "mid",
+  "chosen_by": "lowest friction per trade with ask/bid fills on Jun 1 - Jul 29 (vehicle_sweep.py); mid fills kept as sensitivity"
+ },
+ "kappa": 0.0,
+ "m": 0.065,
+ "gate": "all",
+ "targets": "3",
+ "val_R_day": 0.35381999999999963,
+ "n_configs": 96
+}

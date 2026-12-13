@@ -1,0 +1,11 @@
+{
+ "date": "2026-12-12",
+ "study": "news -> next-day SPY return (confirmatory; no news data used anywhere before in the project)",
+ "data": "Alpaca/Benzinga headlines for SPY, NVDA, AAPL, MSFT, AMZN, GOOG/GOOGL, META, AMD, AVGO, 2016-01-01 .. 2026-11-30; SPY daily adjusted closes (Alpaca SIP)",
+ "score": "FinBERT (ProsusAI/finbert) on the headline: P(positive) - P(negative)",
+ "signal": "day t = mean score of headlines published in (15:50 day t-1, 15:50 day t]; weekend/holiday news rolls to the next session; z-scored with its trailing 60-day mean/std (past only)",
+ "trade": "SPY close(t) -> close(t+1), sign(z); cost $0.02/share round trip",
+ "primary": "Spearman IC(z, next-day return) and drift-adjusted timing return sign(z) x (r - trailing 250-day mean), all days, 5-day block-bootstrap 95% CI; claim only if the CI excludes 0",
+ "secondary": ["|z| > 1 days only", "2016-2020", "2021-2026"],
+ "variants_tried": 1
+}

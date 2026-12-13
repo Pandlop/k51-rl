@@ -1,0 +1,16 @@
+{
+ "date": "2026-12-12",
+ "study": "vehicle ablation (pre-registered; test days REUSED from the long study and Study 3)",
+ "question": "Is the null caused by option costs? Same decisions, brackets, $200 risk and 1-ATR stop, executed in SPY shares.",
+ "cost_model": "$0.02 per share round trip (1-cent spread + 1 cent slippage), no commission; floor(200/ATR) shares",
+ "design": "identical entry-model grid (kappa {1,2} x m {0,0.065,0.13} x reward {R,down0.25}), selection on pooled validation, one test run per study",
+ "studies": [
+  "long (2025-26 folds, K51 port on Massive bars)",
+  "3A (2023-24 folds, K51 port on Alpaca bars)"
+ ],
+ "hypotheses": {
+  "V1": "entry model in shares vs B0 (0 R/day)",
+  "V2": "mean gross R of random entries ~ 0 (sanity)"
+ },
+ "interpretation": "positive V1 with CI > 0 => edge masked by option costs; null V1 => no usable 40-minute direction regardless of vehicle"
+}

@@ -1,0 +1,324 @@
+%%%%%%%% ELEN 6885 Final Project -- ICML 2025 template %%%%%%%%
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[accepted]{icml2025}
+\makeatletter
+\renewcommand{\ICML@appearing}{ELEN E6885 Reinforcement Learning, Columbia University, Fall 2026.}
+\makeatother
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{xcolor}
+\usepackage{refcount}
+\newcommand{\pagelimit}{5}
+\usepackage{tikz}
+\usepackage{dblfloatfix}
+\renewcommand{\topfraction}{0.85}\renewcommand{\dbltopfraction}{0.85}
+\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.8}\renewcommand{\dblfloatpagefraction}{0.8}
+\setcounter{topnumber}{3}\setcounter{dbltopnumber}{3}\setcounter{totalnumber}{4}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+
+\usepackage[capitalize,noabbrev]{cleveref}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\R}{\mathrm{R}}
+
+\icmltitlerunning{ELEN 6885 Project}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{Can Offline RL Learn to Trade an SPY Indicator\\ under Realistic Option Costs?}
+
+\begin{icmlauthorlist}
+\icmlauthor{Juan Lopez}{cu}
+\end{icmlauthorlist}
+
+\icmlaffiliation{cu}{Columbia University}
+\icmlcorrespondingauthor{Juan Lopez}{jcl2270@columbia.edu}
+
+\icmlkeywords{Offline Reinforcement Learning, Algorithmic Trading, Options, Negative Results}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+I study whether RL can turn K51, a personal trading indicator, into a profitable intraday policy once realistic option costs are included. I build a minute-level simulator that executes every action on real in-the-money SPY options (1-minute NBBO quotes, ask/bid fills, commissions, \$200 risk per trade), translate the TradingView indicator to Python for two years of history, and evaluate an offline Double DQN and a pessimistic ensemble entry model with pre-registered walk-forward tests. No learned policy beats staying flat: on 300 out-of-sample days the frozen entry model earns -0.011 R/day (95\% CI [-0.031,+0.005]) at ask/bid fills, and a pre-registered replication on 300 unused days from 2023--24 gives -0.012 ([-0.038,+0.010]). A second indicator built from the eight largest SPY companies did not help. The agent does learn when not to trade: it beats the rule ``follow the indicator's signal'', which loses more than random entries, by +0.71\,R/day (CI [+0.51,+0.93]). The null result holds up under checks on the data, tuning and code. The option spread costs 0.11R per trade, but trading SPY shares at about 0.02R per trade finds no edge either.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+Intraday traders need an edge that survives costs, and they look for it in chart patterns, statistics and countless chart indicators. K51 is one of them: a personal TradingView script I rely on during trading hours. It combines a Kalman-filtered price trend, cumulative volume delta, an ``institutional'' order-flow score and a composite signal that turns green when its components agree on a direction, all computed on 15-minute SPY bars. I don't trade the signal itself; I use several of its values during the day as hints of reversals, continuations and targets.
+
+The project question comes from that experience: can an RL agent learn when to enter a trade, in which direction and with what profit target, and still make money on SPY options after costs? Two things make this hard. Option costs come from the bid-ask spread of the contracts, which is wider than for the shares. And the state and action spaces are large, which makes value estimates noisy: besides long, short and hold, a trade needs a stop loss, a target, a risk level and a number of contracts. Staying flat turns out to be the best policy, but the agent does learn to avoid the trades the indicator's raw signal would take.
+
+%=====================================================================
+\section{Related Work}
+Direct policy learning for trading goes back to \citet{moody2001learning}; deep versions include \citet{deng2017deep}, \citet{zhang2020deep} and the TDQN agent of \citet{theate2021application}, and FinRL \citep{liu2020finrl} collects common environments. Most trade with small proportional costs and report one test split; here costs come from option quotes and evaluation is walk-forward with confidence intervals. Learning from a fixed dataset causes extrapolation error and value overestimation \citep{thrun1993issues, fujimoto2019off, levine2020offline}. Double Q-learning \citep{vanhasselt2016deep} reduces this bias, while conservative or uncertainty-penalized values \citep{kumar2020conservative, an2021uncertainty} and bootstrapped ensembles \citep{osband2016deep, lakshminarayanan2017simple} act pessimistically where data is thin. I use the ensemble idea to choose entries by a lower confidence bound. Many reported trading edges are selection bias \citep{bailey2014deflated, bailey2017probability, harvey2016and}, so I keep a ledger of every configuration tried and pre-register test runs. Intraday predictability in index returns exists but is small \citep{gao2018market, baltussen2021hedging}, and quoted option spreads can overstate what patient traders pay \citep{muravyev2020options}, so I also report mid-price fills.
+
+%=====================================================================
+\section{Novel Contribution}
+\begin{itemize}
+\setlength\itemsep{0pt}
+
+\item A minute-level simulator that executes SPY decisions through a real 7-day in-the-money option chosen from 1-minute NBBO quotes, with fixed-risk sizing.
+\item A Python translation of my Pine Script indicator, giving two years of features.
+\end{itemize}
+
+%=====================================================================
+\section{Approach}
+\subsection{Data and indicator}
+SPY 1-minute bars (Massive) cover 2024-12-04 to 2026-12-03 (501 sessions). For the replication (Study 3), Alpaca bars for SPY, NVDA, AAPL, MSFT, AMZN, GOOG, META, AMD, AVGO and VXX extend this back to 2022-06-01. Option quotes come from ThetaData: for every session, 1-minute NBBO from 09:30 to 16:00 on all strikes of the first expiry at least 7 days out. I translated the K51 TradingView script to Python.
+
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=4pt]}, node distance=4mm and 5mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, fill=white, minimum height=9mm},
+  data/.style={box, fill=gray!10},
+  net/.style={box, fill=blue!8},
+  sim/.style={box, fill=orange!10},
+  lab/.style={font=\tiny, inner sep=1pt}]
+% --- row 1: data and state
+\node[data] (bars) {1-min bars\\SPY, 8 mega-caps, VXX};
+\node[data, right=of bars] (ports) {K51 port (24 features)\\TECH port (45 features)};
+\node[data, right=of ports] (quotes) {7-DTE option NBBO\\(spread, premium/ATR)};
+\node[box, right=of quotes, minimum width=24mm] (state) {state $s_t$\\at each 15-min close\\(24 per day)};
+% --- row 2: agent
+\node[net, below=7mm of bars, minimum width=30mm] (ens) {bootstrap ensemble\\10 MLPs ($2\times64$)\\$Q_k(s,a)=\hat{\mathbb{E}}[\R\mid s,a]$};
+\node[net, right=of ens] (lcb) {$\bar Q(s,a)$, $\sigma_Q(s,a)$\\over 17 actions};
+\node[net, right=of lcb] (rule) {$\mathrm{LCB}=\bar Q-\kappa\sigma_Q$\\trade $a^\ast=\arg\max\mathrm{LCB}$\\only if $\mathrm{LCB}(a^\ast)>m$};
+\node[box, right=of rule, minimum width=24mm] (act) {action $a_t$: skip, or\\long/short $\times$ 8 targets\\(stop always 1 ATR)};
+% --- row 3: simulator and learning
+\node[sim, below=7mm of act, minimum width=24mm] (bracket) {SPY bracket on 1-min bars\\stop/target, 40 min,\\forced close 15:50};
+\node[sim, left=of bracket] (leg) {option leg: first ITM,\\buy ask, sell bid,\\\$0.65/contract, $\approx$\$200 risk};
+\node[sim, left=of leg] (rew) {reward\\$\R=\mathrm{P\&L}/\$200$};
+\node[data, left=of rew, minimum width=30mm] (ds) {offline dataset: outcome of\\\emph{every} action at every state\\(day-bootstrap resamples)};
+% --- arrows
+\draw[->] (bars) -- (ports); \draw[->] (ports) -- (quotes); \draw[->] (quotes) -- (state);
+\draw[->] (state.south) |- ++(0,-3.5mm) -| (ens.north);
+\draw[->] (ens) -- (lcb); \draw[->] (lcb) -- (rule); \draw[->] (rule) -- (act);
+\draw[->] (act) -- (bracket); \draw[->] (bracket) -- (leg); \draw[->] (leg) -- (rew); \draw[->] (rew) -- (ds);
+\draw[->, dashed] (ds) -- node[lab, left]{train (Huber)} (ens);
+\end{tikzpicture}
+\vskip -0.05in
+\caption{Entry model and simulator. The ensemble scores all 17 actions and trades only when the lower confidence bound clears $m$; the simulator fills the trade on SPY bars and real option quotes and returns $\R$. Training uses the simulated outcome of every action at every state (dashed arrow).}
+\label{fig:arch}
+\vskip -0.1in
+\end{figure*}
+
+\subsection{Trading environment}
+
+\textbf{Decisions.} One decision at each 15-minute bar close from 09:45 until 30 minutes before the close (24 per day). I drop ten warm-up sessions and hold out the last three sessions of bar data (Dec 1--3, 2026), which leaves 488 sessions and 11{,}652 decisions.
+
+\textbf{State.} 24 features (Kalman z-score and slope, CVD slope, institutional delta, the three signal scores, reversal and continuation pulses, ADX and DI spread, trend slope, VWAP and POI distances, ATR in basis points, \ldots) and two contract features (relative spread and premium/ATR of the option that would be bought): 26 inputs in all. The entry model does not see K51's side or colour, and the action is encoded with four more inputs (side, target distance in ATR, and two level flags). R-A's 46-dimensional observation is the 24 features plus K51's side and colour, three level flags, time to the forced close, spread and premium for both sides, and 12 position features.
+
+\textbf{Actions.} Skip, or enter long/short with a target of $\{0.5, 0.75, 1, 1.5, 2, 2.5\}$ ATR or at the next or second-next price level (prior-day high/low, moving averages, opening range): $1 + 2\times 8 = 17$ actions. The stop is always 1 ATR, so each trade risks the same amount in price units.
+
+\textbf{Execution and reward.} Each trade is simulated on the 1-minute SPY bars after the decision (stop checked before target inside a bar, gaps filled at the open, 40-minute time limit, forced close at 15:50). The option leg buys the first in-the-money strike with mid $\geq$ 5 at the ask at entry and sells at the bid at exit, paying \$0.65 per contract per side. Contracts are $n=\lfloor 200 / (\mathrm{ATR}\cdot|\Delta|\cdot 100)\rfloor$, clipped to 1--10, so a stop-out loses about \$200. The reward is the trade's P\&L divided by \$200 (an R-multiple).
+
+\subsection{Agents}
+\textbf{R-A: offline Double DQN.} A 9-action session environment (skip, three targets per side, hold, exit) on 5-minute decisions over the 127 live-snapshot days. Because every action can be simulated at every state, the dataset holds 443{,}668 transitions, on which I train a Double DQN offline (MLP $2\times64$, Huber loss, Polyak $\tau=0.005$, $\gamma=1$ within a session, 60k steps, batch 512, learning rate $10^{-3}$, 5 seeds per fold).
+
+\textbf{Entry model.} Once a trade is entered its execution is fixed, so the problem reduces to a contextual bandit over the 17 actions: $Q(s,a)=\mathbb{E}[\R \mid s,a]$. A bootstrap ensemble of 10 MLPs ($2\times64$, dropout 0.1, AdamW, 15 epochs) is trained on whole-day bootstrap resamples. At each decision the agent picks the action with the largest lower confidence bound $\mathrm{LCB}(s,a)=\bar Q(s,a)-\kappa\,\sigma_Q(s,a)$ and trades only if $\mathrm{LCB}>m$ (\cref{fig:arch}). Pessimism ($\kappa$) and the entry margin ($m$) target the overestimation that made R-A overtrade. I also try a risk-shaped reward $\R-0.25\min(\R,0)^2$ (``down0.25'').
+
+\begin{table*}[t]
+\caption{Pre-registered test results, R/day with 95\% block-bootstrap CIs. \emph{Left:} long study, 300 days (Sep 2025 -- Nov 2026). \emph{Right:} Study 3, 300 untouched days (Sep 2023 -- Dec 2024); 3B adds the breadth indicator.}
+\label{tab:results}
+\centering\small
+\begin{minipage}[t]{0.49\textwidth}\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrr}
+\toprule
+ & ask/bid (official) & mid (sensitivity) \\
+\midrule
+Entry model & $-0.011$ {\scriptsize$[-0.031,+0.005]$} & $-0.045$ {\scriptsize$[-0.142,+0.049]$} \\
+\quad trades/day & 0.05 & 2.21 \\
+B1 (follow green) & $-0.719$ {\scriptsize$[-0.941,-0.516]$} & $-0.307$ {\scriptsize$[-0.472,-0.148]$} \\
+B4 (random) & $-0.488$ {\scriptsize$[-0.635,-0.342]$} & $-0.104$ {\scriptsize$[-0.269,+0.043]$} \\
+B0 (flat) & 0 & 0 \\
+\midrule
+Entry $-$ B1 & $+0.708$ {\scriptsize$[+0.507,+0.925]$} & $+0.262$ {\scriptsize$[+0.074,+0.454]$} \\
+Entry, folds 1--3 & $-0.016$ {\scriptsize$[-0.044,+0.007]$} & $+0.005$ {\scriptsize$[-0.110,+0.103]$} \\
+\bottomrule
+\end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrr}
+\toprule
+ & ask/bid & mid \\
+\midrule
+3A: K51 & $-0.012$ {\scriptsize$[-0.038,+0.010]$} & $-0.014$ {\scriptsize$[-0.085,+0.065]$} \\
+3B: K51 + breadth & $-0.011$ {\scriptsize$[-0.028,+0.003]$} & $-0.053$ {\scriptsize$[-0.094,-0.011]$} \\
+B1 (follow green) & $-0.684$ {\scriptsize$[-0.937,-0.456]$} & $-0.237$ {\scriptsize$[-0.409,-0.057]$} \\
+3A $-$ B1 & $+0.672$ {\scriptsize$[+0.444,+0.911]$} & $+0.223$ {\scriptsize$[+0.028,+0.419]$} \\
+3B $-$ 3A & $+0.001$ {\scriptsize$[-0.027,+0.033]$} & $-0.038$ {\scriptsize$[-0.120,+0.045]$} \\
+\bottomrule
+\end{tabular}}
+\end{minipage}
+\vskip -0.1in
+\end{table*}
+
+\subsection{Baselines and protocol}
+\textbf{B0} never trades. \textbf{B1} follows the indicator: it enters in K51's direction whenever the signal turns green, with the target chosen on validation. \textbf{B4} enters at random times and sides at B1's trade rate (200 draws). Folds are walk-forward: five 60-day test blocks (Sep 22, 2025 -- Nov 30, 2026; 300 days), each preceded by 20 validation days and an expanding training window (167--407 days), with one session between validation and test. Daily R is compared with moving-block bootstrap confidence intervals \citep{kunsch1989jackknife} (block 5 days). Folds 4--5 overlap days seen in the earlier short study, so I also report folds 1--3 (180 untouched days) on their own.
+
+%=====================================================================
+\section{Experimental Results}
+\Cref{tab:results} (left) gives the frozen test results. Against B0 neither model shows an edge: at ask/bid the model almost never trades and its result is indistinguishable from zero; at mid it trades about twice a day and loses slightly, with an interval spanning zero. Against B1 the entry model wins by a wide margin at both fills, and the result holds on the untouched folds. B1 also does worse than chance: at both fills it falls below the 2.5th percentile of random entries at the same trade rate (B4; \cref{sec:failure}). \Cref{fig:cum} shows that B1's losses build up steadily across all five test blocks rather than in a single episode.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_cum_test.pdf}
+\vskip -0.1in
+\caption{Cumulative R over the 300 walk-forward test days.}
+\label{fig:cum}
+\vskip -0.15in
+\end{figure}
+
+The earlier short study and a variant with 20 extra features from a literature review (7-day ATM implied volatility and implied move, VIX, VIX9D, VIX1D, time of day, overnight gap, FOMC/CPI/payroll days) gave the same result (\cref{tab:ablation}).
+
+\textbf{Study 3: replication on untouched data.} Because I had already seen the 2025--26 test days, I pre-registered a second walk-forward study with training from June 2022 and five test blocks before all earlier data (Sep 26, 2023 -- Dec 3, 2024; 300 days). 3A repeats the frozen design; 3B adds 45 features from a second personal indicator that measures order-flow breadth, leadership and divergence across the eight largest SPY companies. The results (\cref{tab:results}, right) match the first study: B1 again loses more than random entries, and the breadth features add nothing (3B-3A: +0.001 [-0.027,+0.033] at ask/bid, -0.038 [-0.120,+0.045] at mid). Validation gains again disappear on test: 3A's best ask/bid setting fell from +0.041 to -0.012, and 3B's best mid setting from +0.070 to -0.053.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[b]{0.36\textwidth}\centering
+\includegraphics[width=\linewidth]{figs/fig_dqn_curves.pdf}\\[-1mm]
+{\small (a) R-A (offline Double DQN)}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.62\textwidth}\centering
+\includegraphics[width=\linewidth]{figs/fig_entry_curves.pdf}\\[-1mm]
+{\small (b) entry model (frozen configuration)}
+\end{minipage}
+\vskip -0.05in
+\caption{Learning curves. (a) R-A: TD loss and greedy validation R/day, mean $\pm$ s.d.\ over 5 seeds per fold. (b) Entry model, all folds, ask/bid (top) and mid (bottom): training (solid) and validation (dashed) Huber loss, validation rank IC, greedy-action entropy and validation R/day at the frozen $\kappa, m$.}
+\label{fig:curves}
+\vskip -0.1in
+\end{figure*}
+
+%=====================================================================
+\section{Negative Result}
+\subsection{Convergence and stability}
+\Cref{fig:curves}a shows R-A's learning curves for all 25 runs. The TD loss stays bounded (0.015--0.04) with no divergence, but greedy validation return falls with training (mean $-1.93\,\R$/day after 5k steps, $-2.56$ after 60k): the network converges to an over-optimistic value function that trades too often, the offline overestimation failure that motivated the entry model. The entry model overfits in the same way (\cref{fig:curves}b): training loss falls smoothly in every fold, while validation loss is lowest after 1--2 epochs and rises afterwards. Policy entropy stays near zero at ask/bid (the model mostly chooses ``skip'') and grows at mid from 0 to 0.7 bits during training, with trades rising from 0.02 to 2.2 per day and validation R moving around zero.
+
+\begin{table*}[t]
+\caption{Ablations and robustness checks (test R/day unless noted). Every variant was chosen on validation before its test run.}
+\label{tab:ablation}
+\centering\small
+\begin{tabular}{llrl}
+\toprule
+Study & Variant & Test R/day & Note \\
+\midrule
+Short (85 test days) & R-A Double DQN, 5-seed ensemble + margin & $-0.35$ {\scriptsize$[-0.61,-0.14]$} & overtrades \\
+ & B1 follow green & $-0.66$ & \\
+ & Entry model, ask/bid (96 settings) & $+0.005$ & 0.05 trades/day \\
+ & Entry model, mid, plain R & $-0.47$ & best validation of 96 \\
+ & \quad reward down0.1 / down0.25 / quadratic 0.1 & $-0.07$ / $-0.14$ / $-0.12$ & \\
+\midrule
+Long (300 test days) & Entry model, K51 features, ask/bid / mid & $-0.011$ / $-0.045$ & \cref{tab:results} \\
+ & + 20 VIX/IV/time/macro features, ask/bid / mid & $-0.006$ / $-0.031$ & \\
+ & All 24 settings per fill, best test & $+0.001$ / $+0.036$ & no CI above 0 \\
+\midrule
+Instrument (cost/trade) & first ITM: 3-day / 7-day / 14-day & $0.134$ / $0.110$ / $0.824\,\R$ & spread $\approx$ 95\% of cost \\
+ & 7-day, $|\Delta|\approx0.8$ & $0.376\,\R$ & deeper ITM costs more \\
+\midrule
+Instrument ablation & SPY shares, 2025--26 folds & $+0.014$ {\scriptsize$[-0.096,+0.108]$} & cost $\approx0.02\,\R$/trade \\
+ & SPY shares, untouched 2023--24 folds & $-0.067$ {\scriptsize$[-0.222,+0.094]$} & \\
+\bottomrule
+\end{tabular}
+\vskip -0.1in
+\end{table*}
+
+\subsection{Implementation and hyperparameters}
+\textbf{Correctness checks.} 18 unit tests cover the trade engine and the option execution. Running B1 through the environment matches the simulator on every day, and on a synthetic market with a known optimal policy, R-A passes all three checks.
+
+\textbf{Inserted signal.} I add a known edge $\delta$ to the real outcomes on the 30\% of decisions with the largest zSlope (trades with zSlope gain $\delta$R, trades against it lose $\delta$) and rerun the pipeline unchanged. With $\delta=0.3$ the inserted trades earn +0.167R net at ask/bid and +0.272 at mid; the pipeline finds them, trading about 4 times a day for +0.623 R/day (CI [+0.449,+0.764]) at ask/bid and +1.059 ([+0.863,+1.215]) at mid, with every fold positive. With $\delta=0.1$ the inserted trades lose -0.033R at ask/bid, and the model correctly stays out (-0.014, 0.07 trades/day); at mid they earn +0.072, but the model does not detect them (-0.026, [-0.054,-0.002], 0.12 trades/day).
+
+
+\textbf{Tuning and ablations.} \cref{tab:ablation} lists the main variants (DQN entry margins, 5-seed ensembles, confidence sizing, three risk-shaped rewards, 96-setting grids in the first study, options). Across 942 logged configurations, none has a positive test result with a confidence interval above zero. At ask/bid, validation and test agree: the model learns not to trade. At mid, the best validation setting is the one that falls the most on test.
+
+\begin{table*}[t]
+\caption{Direction predictability by holding horizon: walk-forward gradient boosting, 817 out-of-sample days (Aug 2023 -- Nov 2026), 95\% day-block bootstrap CIs. IC = Spearman correlation; timing = mean sign(prediction) $\times$ drift-adjusted return; long = always-long mean (bp). Round-trip cost: shares 0.34 bp, options 2.1 bp.}
+\label{tab:horizon}
+\centering\small
+\begin{tabular}{llrrr}
+\toprule
+Features & Horizon & IC & Timing (bp) & Long (bp) \\
+\midrule
+K51 & 15 min & $-0.006$ {\scriptsize$[-0.019,+0.008]$} & $-0.05$ {\scriptsize$[-0.24,+0.13]$} & $0.00$ \\
+ & 40 min & $-0.002$ {\scriptsize$[-0.023,+0.017]$} & $+0.23$ {\scriptsize$[-0.21,+0.74]$} & $+0.21$ \\
+ & 2 h & $+0.004$ {\scriptsize$[-0.023,+0.035]$} & $+0.36$ {\scriptsize$[-0.66,+1.41]$} & $+0.11$ \\
+ & to close & $+0.027$ {\scriptsize$[-0.017,+0.067]$} & $+0.67$ {\scriptsize$[-1.37,+2.80]$} & $-0.07$ \\
+ & 1 day & $+0.018$ {\scriptsize$[-0.026,+0.064]$} & $-0.40$ {\scriptsize$[-4.75,+4.18]$} & $+6.1$ \\
+ & 5 days & $+0.009$ {\scriptsize$[-0.039,+0.062]$} & $-5.2$ {\scriptsize$[-16.0,+4.6]$} & $+30.2$ \\
+K51+TECH & 15 min & $+0.006$ {\scriptsize$[-0.008,+0.020]$} & $+0.17$ {\scriptsize$[-0.03,+0.39]$} & $0.00$ \\
+ & to close & $+0.014$ {\scriptsize$[-0.031,+0.058]$} & $+0.96$ {\scriptsize$[-1.13,+3.18]$} & $-0.07$ \\
+ & 1 day & $+0.037$ {\scriptsize$[-0.009,+0.086]$} & $-0.01$ {\scriptsize$[-4.73,+4.63]$} & $+6.1$ \\
+ & 3 days & $+0.030$ {\scriptsize$[-0.019,+0.077]$} & $-0.06$ {\scriptsize$[-7.61,+7.17]$} & $+18.2$ \\
+\bottomrule
+\end{tabular}
+\vskip -0.1in
+\end{table*}
+
+\subsection{Problem and data constraints}
+\textbf{Costs exceed predictability.} Averaged over all 176{,}341 candidate trades, a random entry earns -0.133R at ask/bid and -0.028R at mid, for every target. The gap is almost all cost (about 0.11R per round trip in spread and commissions); before costs a random trade earns close to zero, so a profitable policy needs trades whose expected 40-minute move in its direction exceeds about 0.13 ATR. In a separate analysis of the live snapshots, the out-of-sample rank correlation between K51 features and next-bar returns was 0.017 (CI [-0.010,+0.045]), against a break-even of roughly 0.05 even with stock-level costs. The spread is about 95\% of the cost (0.104 of 0.110R for the chosen contract), and deeper in-the-money ($|\Delta|\approx0.8$: $0.38\,\R$) or longer-dated (14 days: $0.82\,\R$) contracts cost more per unit of risk (\cref{tab:ablation}), so another contract would not help.
+
+\textbf{Cost or instrument?} I re-ran the pipeline in the same environment but trading SPY shares, paying \$0.02 per share round trip (0.02R per trade). Random entries now lose only the cost: their result is 0.000 $\pm$ 0.007R for every target in both periods. The entry model's validation edges did not hold: +0.122$\to$+0.014 R/day (CI [-0.096,+0.108]) on the 2025--26 folds and +0.188$\to$-0.067 ([-0.222,+0.094]) on the untouched 2023--24 folds. Following the green signal still loses (-0.25 and -0.19 R/day), so cutting the cost to 0.02R does not reveal an edge.
+
+\textbf{Longer horizons.} Holding longer lowers the cost per unit of move, so I measured direction predictability from 15 minutes to 5 days with a plain gradient-boosting model on the same states (\cref{tab:horizon}). No horizon has a rank correlation or drift-adjusted timing return whose confidence interval excludes zero, with or without the second indicator. Holding to the close comes closest (timing +0.7 to +1.0 bp per decision, CI about $\pm2$ bp, against a share cost of 0.34 bp and an option cost of 2.1 bp). At 1--5 days any apparent profit comes from riding the 2023--26 market drift, and an always-long position earns more.
+
+
+\textbf{Sample size.} At mid fills the entry model's daily R has a standard deviation of 0.89R, so 300 days pin down a mean only to about $\pm$0.1 R/day. An edge of a few hundredths of R per trade would need several more years of data to detect, and any such edge is smaller than the ask/bid cost.
+
+\textbf{Partial observability and non-stationarity.} The state is 26 bar-close summaries (71 with the second indicator); order flow within the bar, news and dealer positioning are not observed, so the problem is a POMDP in which the Markov assumption holds only approximately. The test period also spans very different regimes (the April 2025 volatility spike, a strong 2025--26 rally).
+
+\subsection{Failure-mode analysis}
+\label{sec:failure}
+\textbf{R-A overtrades.} With one network and 9 actions per state, the maximum over noisy Q-estimates is biased upward \citep{thrun1993issues}. Double DQN reduces this bias but does not remove it, and offline data cannot correct it. The agent enters where its estimates are high, which is often where they are noisiest, and validation return worsens as training continues (\cref{fig:curves}a).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figs/fig_b1_failure.pdf}
+\vskip -0.1in
+\caption{Mean R per trade on the 300 test days (mid fills, 1-ATR target): all candidate entries vs.\ B1's green-start trades, by time of day and by the day's move already made in the trade's direction.}
+\label{fig:b1}
+\vskip -0.15in
+\end{figure}
+
+\textbf{B1 chases moves.} On the test days (1-ATR target, mid fills; \cref{fig:b1}), B1 loses -0.062R per trade against -0.028 for random entries. 62\% of its trades point in the direction the day has already moved (50\% for random entries), and its largest group, trades entered after a 0.5--2 ATR move in their direction, loses -0.12R per trade (404 trades); signals against a large move lose -0.10. Losses concentrate in the first hour (-0.14R per trade). The green light tends to switch on after the move it describes, so following it buys late. The entry model avoids this by learning that these states have negative value.
+
+\textbf{When the entry model loses.} At mid fills, fold 4 (Jun--Sep 2026) is the worst block (-0.25 R/day vs.\ +0.08 in fold 2). The model trades as often as in the other folds (2.7 trades/day), but its chosen trades have a negative mean: a value function trained on earlier regimes does not transfer to this one.
+
+%=====================================================================
+\section{Conclusion}
+An offline Double DQN and a pessimistic ensemble entry model do not find a profitable intraday SPY policy from the K51 indicator under option spreads. More features, more days and trading shares at 0.02R per trade do not change this. The pipeline would have found an inserted edge of about 0.17R per trade and missed one of 0.07R. RL does learn when not to trade: it turns an indicator that loses more than random entries into an almost flat policy, a +0.71 R/day improvement. Future work could target: (i) execution, by timing option fills against a delta-implied fair value, which lets traders pay under 40\% of the quoted spread \citep{muravyev2020options}; (ii) flow-driven signals at daily horizons, such as pension and balanced-fund rebalancing or weekly index option order flow; (iii) the one positive point estimate in \cref{tab:horizon}, holding K51+breadth signals to the close in shares; and (iv) news.
+
+% ---- everything below does not count toward the page limit ----
+\clearpage
+\label{afterlimit}
+\ifnum\getpagerefnumber{afterlimit}>\numexpr\pagelimit+1\relax
+  \PackageError{pagelimit}{Main text and floats end on page \number\numexpr\getpagerefnumber{afterlimit}-1\relax, limit is \pagelimit}{Shorten the paper until everything above the statements fits.}
+\fi
+
+\section{Code and Reproducibility}
+Code is at \url{https://github.com/Pandlop/k51-rl}. The K51 and TECH ports are omitted there because both are personal indicators; they, the full commit history and the git tag \texttt{frozen-long} that marks the frozen design are in a private repository shared with the course staff. Every configuration tried is listed in \texttt{ledger.csv}. Data: Massive (SPY 1-minute bars), ThetaData Options Value (1-minute NBBO), Cboe (VIX history), AWS DynamoDB (live K51 snapshots).
+
+\section{Statement of Contributions}
+This project was completed entirely by Juan Camilo Lopez, using the ICML 2025 \LaTeX\ template on Overleaf.
+
+\section{AI Usage Statement}
+I used Claude as a coding and writing assistant. For code, it helped me write and debug the translation scripts to Python, the simulator, and training and validation scripts. It also helped generate the tests, generate figures for the report, and help with grammar and organization of the report itself. The research question, indicators, architecture, results, analysis, data, and future work were mine. 
+
+\bibliography{references}
+\bibliographystyle{icml2025}
+
+\end{document}

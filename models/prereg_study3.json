@@ -1,0 +1,20 @@
+{
+ "date": "2026-12-12",
+ "study": "3 (confirmatory, untouched data)",
+ "data": "Alpaca SIP 1-minute bars (SPY, NVDA, AAPL, MSFT, AMZN, GOOG, META, AMD, AVGO, VXX), 2022-06-01 .. 2026-11-30; ThetaData 7-DTE first-ITM option quotes. Alpaca SPY matches Massive SPY on the 2024-12..2026-12 overlap (99.9% identical OHLC, volume ratio 1.000; K51 port colour 98.3%, side 99.7% identical).",
+ "test_days": "walk-forward test blocks of 60 sessions, all on or before 2024-12-03 (never used by any earlier study); 20 validation sessions before each block; 1-session embargo; expanding training window; minimum 250 training sessions (src/long/build_grid3.py)",
+ "arms": {
+  "3A": "entry model on the 24 K51 features + contract features (identical to the frozen long-study design)",
+  "3B": "3A + 45 TECH BLOQUE breadth features (src/tech/port.py: 1-minute internal resolution, VXX as the VIX proxy)"
+ },
+ "grid_per_arm_and_fill": "kappa {1,2} x margin {0, 0.065, 0.13} x reward {R, down0.25} = 12; choice = best mean validation R/day pooled over folds",
+ "fills": "ask/bid (official), mid (sensitivity)",
+ "hypotheses": {
+  "H1a": "3A entry model vs B0 (0 R/day): replication of the long-study null on untouched data",
+  "H1b": "3A entry model vs B1 (follow green starts)",
+  "H2": "3B vs 3A, paired daily difference: does breadth information add value?"
+ },
+ "inference": "moving-block bootstrap CI (block 5 days) on daily R; an effect is claimed only if the 95% CI excludes 0 at ask/bid fills",
+ "run_once": "train and tune both arms, commit, tag frozen-s3, then a single test run per arm",
+ "holdout": "Dec 1-15 2026 live period untouched"
+}
