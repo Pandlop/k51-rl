@@ -38,8 +38,8 @@ anything that recomputes an indicator from bars (`build_grid.py`, `build_grid3.p
 
 This repository is a single snapshot of the final code. The development history, including the git tags
 `frozen-long` and `frozen-s3` that mark the commits made after tuning and before the single test run of
-each study (and the commit recorded in `models/freeze.json`), is in the private repository, which the
-course staff can also access.
+each study (and the commit recorded in `models/freeze.json`), is in the private repository, which has
+been shared with the course staff.
 
 ## Data (not included)
 
